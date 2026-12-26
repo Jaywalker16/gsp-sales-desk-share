@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+<title>Sales Desk</title>
+<style>
+html,body{margin:0;height:100%;background:#0f1f33;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+.box{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+form{background:#fff;border-radius:16px;padding:28px 26px;width:100%;max-width:340px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+h1{margin:0 0 4px;font-size:22px;color:#0f1f33}p{margin:0 0 16px;color:#5b6b7d;font-size:14px}
+input[type=password]{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border:1px solid #c5cfdb;border-radius:10px;outline:none}
+input[type=password]:focus{border-color:#c9a400;box-shadow:0 0 0 3px rgba(242,182,50,.35)}
+button{width:100%;margin-top:14px;padding:13px;font-size:17px;font-weight:700;border:0;border-radius:10px;background:#f2b632;color:#0f1f33;cursor:pointer}
+button:disabled{opacity:.6}label{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px;color:#33465c}
+#err{color:#b3261e;font-size:14px;min-height:18px;margin-top:10px}
+</style></head><body>
+<div class="box" id="box"><form id="f" autocomplete="off" style="display:none">
+<h1>Sales Desk</h1><p>Enter the password to open the app.</p>
+<input type="password" id="pw" placeholder="Password" autocomplete="current-password" autofocus>
+<label><input type="checkbox" id="rm"> Remember me on this device</label>
+<button id="go" type="submit">Unlock</button><div id="err"></div></form></div>
+<noscript>JavaScript is required.</noscript>
+<script>
+(function(){
+"use strict";
+var KEY="gspShareKey.v1";
+var $=function(i){return document.getElementById(i)};
+var b64=function(s){var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
+var tob64=function(a){var s="";for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)};
+var meta=null;
+async function fetchMeta(){var r=await fetch("app.enc?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error("fetch "+r.status);return r.json()}
+async function decrypt(rawKey){
+  var k=await crypto.subtle.importKey("raw",rawKey,"AES-GCM",false,["decrypt"]);
+  var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(meta.iv)},k,b64(meta.ct));
+  var ds=new Blob([pt]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(ds).text();
+}
+function show(html){document.open();document.write(html);document.close()}
+async function derive(pw){
+  var base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:b64(meta.salt),iterations:meta.iter},base,256));
+}
+function stored(){return sessionStorage.getItem(KEY)||localStorage.getItem(KEY)}
+function forget(){sessionStorage.removeItem(KEY);localStorage.removeItem(KEY)}
+async function init(){
+  try{meta=await fetchMeta()}catch(e){$("f").style.display="block";$("err").textContent="Could not load the app. Check your connection and refresh.";return}
+  var s=stored();
+  if(s){try{show(await decrypt(b64(s)));return}catch(e){forget()}}
+  $("f").style.display="block";$("pw").focus();
+  $("f").onsubmit=async function(ev){ev.preventDefault();var b=$("go");b.disabled=true;$("err").textContent="";b.textContent="Checking…";
+    try{var raw=await derive($("pw").value);var html;
+      try{html=await decrypt(raw)}catch(e){$("err").textContent="Wrong password.";b.disabled=false;b.textContent="Unlock";$("pw").select();return}
+      var enc=tob64(raw);sessionStorage.setItem(KEY,enc);if($("rm").checked)localStorage.setItem(KEY,enc);
+      show(html);
+    }catch(e){$("err").textContent="Something went wrong: "+e.message;b.disabled=false;b.textContent="Unlock"}};
+}
+init();
+})();
+</script></body></html>
